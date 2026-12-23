@@ -215,7 +215,9 @@ impl TextDocument {
 
     /// uriIdentityService.ts `extUri.isEqual` for the disk, which has no PathCaseSensitive: a path in any case.
     pub fn is_on_disk(&self, scheme: &str, path: &Path) -> bool {
-        self.scheme == scheme && on_disk(scheme) && self.path.to_string_lossy().to_lowercase() == path.to_string_lossy().to_lowercase()
+        // As paths, `/` and `\` are the same separator on Windows.
+        let lowercase = |path: &Path| PathBuf::from(path.to_string_lossy().to_lowercase());
+        self.scheme == scheme && on_disk(scheme) && lowercase(&self.path) == lowercase(path)
     }
 
     pub fn name(&self) -> String {
@@ -229,11 +231,17 @@ pub fn on_disk(scheme: &str) -> bool {
     matches!(scheme, "file" | files::user_data::SCHEME)
 }
 
+/// A disk path's URI on Windows: `URI.file`, under `vscode-userdata` for user data (fileUserDataProvider.ts
+/// `toUserDataResource`). `None` for other schemes and systems, whose paths are URI paths already.
+fn windows_disk_uri(scheme: &str, path: &Path) -> Option<crate::uri::Uri> {
+    (cfg!(windows) && on_disk(scheme)).then(|| crate::uri::Uri { scheme: scheme.to_owned(), ..crate::uri::Uri::file(&path.to_string_lossy()) })
+}
+
 /// The `UriComponents` of a model's scheme and path, as the extension host revives them.
 pub fn uri_value(scheme: &str, path: &Path) -> serde_json::Value {
     // Elsewhere a `//host` start stays in the path (a_non_file_uri_keeps_its_authority).
-    if scheme == "file" && cfg!(windows) {
-        return crate::uri::Uri::file(&path.to_string_lossy()).to_json();
+    if let Some(uri) = windows_disk_uri(scheme, path) {
+        return uri.to_json();
     }
     let (path, fragment) = split_fragment(scheme, path);
     let (path, query) = split_query(scheme, path);
@@ -331,8 +339,8 @@ pub(crate) fn split_lines(text: &str) -> (Vec<String>, Option<&'static str>) {
 /// `guessIndentation` (indentationGuesser.ts), over UTF-16 code units as upstream counts them.
 /// `URI.toString()`: `file:///a%20b` for a file, `scheme:/path` for a URI without authority.
 pub fn uri_string(scheme: &str, path: &Path) -> String {
-    if scheme == "file" && cfg!(windows) {
-        return crate::uri::Uri::file(&path.to_string_lossy()).to_string(false);
+    if let Some(uri) = windows_disk_uri(scheme, path) {
+        return uri.to_string(false);
     }
     let mut uri = match scheme {
         "file" => String::from("file://"),

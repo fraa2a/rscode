@@ -23,6 +23,8 @@ use serde_json::Value;
 
 use crate::editor::uri_string;
 use crate::editor_history;
+use crate::uri::Uri;
+use crate::workbench::host_requests::uri_parts;
 
 const ENTRIES_FILE: &str = "entries.json";
 
@@ -214,8 +216,9 @@ pub fn parse_resource(uri: &str) -> Option<Resource> {
     if let Some(path) = editor_history::file_path(uri) {
         return Some(("file".into(), path));
     }
-    let encoded = uri.strip_prefix(files::user_data::SCHEME)?.strip_prefix(':')?;
-    Some((files::user_data::SCHEME.into(), PathBuf::from(editor_history::percent_decode(encoded)?)))
+    let uri = Uri::parse(uri).ok().filter(|uri| uri.scheme == files::user_data::SCHEME)?.to_json();
+    let (scheme, path) = uri_parts(&uri).ok()?;
+    Some((scheme.into(), path))
 }
 
 /// `WorkingCopyHistoryService.getAll`: the resources whose listing in the history home has entries.

@@ -31,6 +31,24 @@ fn file_uri(path: &Path) -> Value {
     crate::editor::uri_value("file", path)
 }
 
+/// The JSON extension matches a user data URI's path against `/User/settings.json`.
+#[cfg(windows)]
+#[test]
+fn a_user_data_uri_has_the_path_of_its_file_uri() {
+    use crate::editor::{uri_string, uri_value};
+    let scheme = files::user_data::SCHEME;
+    for (disk, authority, path, text) in [
+        (r"C:\Users\a b\User\settings.json", "", "/C:/Users/a b/User/settings.json", "vscode-userdata:/c%3A/Users/a%20b/User/settings.json"),
+        (r"\\server\share\User\settings.json", "server", "/share/User/settings.json", "vscode-userdata://server/share/User/settings.json"),
+    ] {
+        let uri = uri_value(scheme, Path::new(disk));
+        assert_eq!((&uri["scheme"], &uri["authority"], &uri["path"]), (&json!(scheme), &json!(authority), &json!(path)));
+        assert_eq!(uri_string(scheme, Path::new(disk)), text);
+        assert_eq!(super::uri_parts(&uri), Ok((scheme, PathBuf::from(disk))));
+        assert_eq!(crate::local_history::parse_resource(text), Some((scheme.to_owned(), PathBuf::from(disk))));
+    }
+}
+
 #[gpui::test]
 fn workbench_open_shows_files_and_untitled_files_and_rejects_other_strings(cx: &mut TestAppContext) {
     let (dir, workbench, cx) = workbench_in("workbench-open", cx);
