@@ -91,6 +91,20 @@ pub fn limits(settings: &Settings, file: &Path) -> Option<Limits> {
     Some(Limits { merge_window: value("workbench.localHistory.mergeWindow").as_f64()?, max_entries: value("workbench.localHistory.maxFileEntries").as_f64()? as usize })
 }
 
+/// The string that names a file's history folder: its URI. A user data file keeps the URI of its path as the settings
+/// spell it, which on Windows is not the URI the extension host gets, so the entries of every release share one folder.
+pub fn resource_key(history_home: &Path, scheme: &str, path: &Path) -> String {
+    if scheme != files::user_data::SCHEME {
+        return uri_string(scheme, path);
+    }
+    // A path from a URI has another drive letter case and other separators than `user_home`.
+    let user_home = history_home.parent().unwrap_or(history_home);
+    match path.strip_prefix(user_home) {
+        Ok(rest) => raw_uri_string(scheme, &user_home.join(rest)),
+        Err(_) => raw_uri_string(scheme, path),
+    }
+}
+
 /// `toHistoryEntriesFolder`: the folder of a resource's entries, named by the hash of its URI string.
 pub fn entries_folder(history_home: &Path, resource: &str) -> PathBuf {
     history_home.join(hash_hex(resource))
@@ -101,7 +115,6 @@ pub fn entries_folder(history_home: &Path, resource: &str) -> PathBuf {
 /// past `max_entries` and writes `entries.json`.
 pub fn add_entry(history_home: &Path, resource: &str, file: &Path, source: Option<&str>, source_description: Option<String>, timestamp: i64, limits: &Limits) -> io::Result<Entry> {
     let _writing = WRITING.lock().unwrap();
-    adopt_raw_path_entries(history_home, resource, file)?;
     let folder = entries_folder(history_home, resource);
     let mut entries = read_entries(&folder)?;
     let merges_last = entries.last().is_some_and(|last| last.source.as_deref() == source && (timestamp - last.timestamp) as f64 <= limits.merge_window * 1000.);
@@ -179,63 +192,25 @@ pub fn move_entries(history_home: &Path, source: &Path, target: &Path, timestamp
     Ok(moved)
 }
 
-/// Moves the entries in `source_folder` to the folder of `resource`, merged with the entries already there.
-/// The caller holds `WRITING`.
-fn merge_folder(history_home: &Path, source_folder: &Path, resource: &str) -> io::Result<()> {
-    let mut entries = read_entries(source_folder)?;
-    let target_folder = entries_folder(history_home, resource);
-    std::fs::create_dir_all(&target_folder)?;
-    for entry in &entries {
-        std::fs::rename(source_folder.join(&entry.id), target_folder.join(&entry.id))?;
-    }
-    std::fs::remove_dir_all(source_folder)?;
-    for existing in read_entries(&target_folder)? {
-        if !entries.iter().any(|entry| entry.id == existing.id) {
-            entries.push(existing);
-        }
-    }
-    entries.sort_by_key(|entry| entry.timestamp);
-    write_listing(&target_folder, resource, entries)
-}
-
-/// The folders where releases up to 1.151.0.5 kept a user data file's entries on Windows: named by the URI of its raw
-/// `C:\...` path. A path from a URI has a lower-case drive letter, so both cases are looked up.
-fn raw_path_folders(history_home: &Path, resource: &str, file: &Path) -> Vec<PathBuf> {
-    if !cfg!(windows) || !resource.starts_with(files::user_data::SCHEME) {
-        return Vec::new();
-    }
-    let path = file.to_string_lossy();
-    let (drive, rest) = path.split_at(if path.as_bytes().get(1) == Some(&b':') { 1 } else { 0 });
-    let mut folders = [drive.to_uppercase(), drive.to_lowercase()].map(|drive| entries_folder(history_home, &raw_uri_string(files::user_data::SCHEME, Path::new(&format!("{drive}{rest}"))))).to_vec();
-    folders.dedup();
-    folders.retain(|folder| folder.is_dir());
-    folders
-}
-
-/// Moves the entries of `raw_path_folders` to the folder of `resource`. The caller holds `WRITING`.
-fn adopt_raw_path_entries(history_home: &Path, resource: &str, file: &Path) -> io::Result<()> {
-    for folder in raw_path_folders(history_home, resource, file) {
-        merge_folder(history_home, &folder, resource)?;
-    }
-    Ok(())
-}
-
-/// The entries of `file`, oldest first.
-pub fn entries_of(history_home: &Path, file: &Resource) -> io::Result<Vec<Entry>> {
-    let resource = uri_string(&file.0, &file.1);
-    if !raw_path_folders(history_home, &resource, &file.1).is_empty() {
-        let _writing = WRITING.lock().unwrap();
-        adopt_raw_path_entries(history_home, &resource, &file.1)?;
-    }
-    read_entries(&entries_folder(history_home, &resource))
-}
-
 /// `WorkingCopyHistoryModel.moveEntries` of one resource.
 fn move_model_entries(history_home: &Path, source_folder: &Path, old_file: &Path, new_file: &Path, timestamp: i64, limits: &Limits) -> io::Result<()> {
     let new_resource = uri_string("file", new_file);
     {
         let _writing = WRITING.lock().unwrap();
-        merge_folder(history_home, source_folder, &new_resource)?;
+        let mut entries = read_entries(source_folder)?;
+        let target_folder = entries_folder(history_home, &new_resource);
+        std::fs::create_dir_all(&target_folder)?;
+        for entry in &entries {
+            std::fs::rename(source_folder.join(&entry.id), target_folder.join(&entry.id))?;
+        }
+        std::fs::remove_dir_all(source_folder)?;
+        for existing in read_entries(&target_folder)? {
+            if !entries.iter().any(|entry| entry.id == existing.id) {
+                entries.push(existing);
+            }
+        }
+        entries.sort_by_key(|entry| entry.timestamp);
+        write_listing(&target_folder, &new_resource, entries)?;
     }
     let source = match old_file.parent() == new_file.parent() {
         true => "renamed.source",

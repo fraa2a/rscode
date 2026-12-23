@@ -31,6 +31,15 @@ fn file_uri(path: &Path) -> Value {
     crate::editor::uri_value("file", path)
 }
 
+#[test]
+fn a_user_data_path_without_a_file_uri_keeps_its_spelling() {
+    let scheme = files::user_data::SCHEME;
+    let relative = Path::new("data").join("User").join("settings.json");
+    assert_eq!(super::uri_parts(&crate::editor::uri_value(scheme, &relative)), Ok((scheme, relative.clone())));
+    // `URI.file` throws for four leading slashes.
+    crate::editor::uri_string(scheme, Path::new("////server/share/User/settings.json"));
+}
+
 /// The JSON extension matches a user data URI's path against `/User/settings.json`.
 #[cfg(windows)]
 #[test]

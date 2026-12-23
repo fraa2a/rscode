@@ -232,9 +232,14 @@ pub fn on_disk(scheme: &str) -> bool {
 }
 
 /// A disk path's URI on Windows: `URI.file`, under `vscode-userdata` for user data (fileUserDataProvider.ts
-/// `toUserDataResource`). `None` for other schemes and systems, whose paths are URI paths already.
+/// `toUserDataResource`). `None` for other schemes and systems, whose paths are URI paths already, for a path
+/// `URI.file` rejects and for a relative user data folder, which a URI would move to the root of the drive.
 fn windows_disk_uri(scheme: &str, path: &Path) -> Option<crate::uri::Uri> {
-    (cfg!(windows) && on_disk(scheme)).then(|| crate::uri::Uri { scheme: scheme.to_owned(), ..crate::uri::Uri::file(&path.to_string_lossy()) })
+    if !cfg!(windows) || !on_disk(scheme) || (scheme != "file" && !path.has_root()) {
+        return None;
+    }
+    let uri = crate::uri::Uri::try_file(&path.to_string_lossy()).ok()?;
+    Some(crate::uri::Uri { scheme: scheme.to_owned(), ..uri })
 }
 
 /// The `fsPath` of a resource: a user data URI's is its `file` URI's (fileUserDataProvider.ts `toFileSystemResource`),
