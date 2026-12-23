@@ -161,8 +161,7 @@ impl Workbench {
 
     /// `getEntries`: the file's entries, oldest first.
     fn local_history_entries(&self, file: &Resource) -> Vec<HistoryEntry> {
-        let folder = local_history::entries_folder(&self.history_home(), &uri_string(&file.0, &file.1));
-        local_history::read_entries(&folder).unwrap_or_else(|error| {
+        local_history::entries_of(&self.history_home(), file).unwrap_or_else(|error| {
             eprintln!("local history of {}: {error}", file.1.display());
             Vec::new()
         })

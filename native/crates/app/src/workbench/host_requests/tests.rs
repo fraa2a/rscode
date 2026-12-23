@@ -45,6 +45,7 @@ fn a_user_data_uri_has_the_path_of_its_file_uri() {
         assert_eq!((&uri["scheme"], &uri["authority"], &uri["path"]), (&json!(scheme), &json!(authority), &json!(path)));
         assert_eq!(uri_string(scheme, Path::new(disk)), text);
         assert_eq!(super::uri_parts(&uri), Ok((scheme, PathBuf::from(disk))));
+        assert_eq!(crate::editor::disk_path(&uri), Path::new(disk));
         assert_eq!(crate::local_history::parse_resource(text), Some((scheme.to_owned(), PathBuf::from(disk))));
     }
 }

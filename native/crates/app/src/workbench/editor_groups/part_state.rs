@@ -223,8 +223,8 @@ impl Workbench {
                 continue;
             }
             let resource = &value["resourceJSON"];
-            let path = match resource["scheme"] == "file" {
-                true => resource["path"].is_string().then(|| PathBuf::from(crate::uri::json_fs_path(resource))),
+            let path = match resource["scheme"].as_str().is_some_and(crate::editor::on_disk) {
+                true => resource["path"].is_string().then(|| crate::editor::disk_path(resource)),
                 false => resource["path"].as_str().map(PathBuf::from),
             };
             let document = match (editor["id"].as_str(), path) {

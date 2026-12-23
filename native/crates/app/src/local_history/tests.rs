@@ -161,6 +161,44 @@ fn all_files_lists_the_files_with_entries_until_all_are_removed() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// Releases up to 1.151.0.5 named a user data file's folder by the URI of its raw `C:\...` path.
+#[cfg(windows)]
+#[test]
+fn entries_under_a_raw_windows_path_are_kept() {
+    let (home, _, dir) = setup("raw-path");
+    let settings = dir.join("settings.json");
+    std::fs::write(&settings, "old").unwrap();
+    let raw = raw_uri_string("vscode-userdata", &settings);
+    let store_old = |id: &str, timestamp| {
+        let folder = entries_folder(&home, &raw);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join(id), "old").unwrap();
+        write_listing(&folder, &raw, vec![Entry { id: id.into(), source: None, source_description: None, timestamp }]).unwrap();
+    };
+    let ids = |entries: Vec<Entry>| entries.into_iter().map(|entry| entry.id).collect::<Vec<_>>();
+
+    // The restore picker lists the old folder, then opens its entries.
+    store_old("old1.json", 1_000);
+    let file = all_files(&home).remove(0);
+    assert_eq!(file, ("vscode-userdata".to_owned(), settings.clone()));
+    assert_eq!(ids(entries_of(&home, &file).unwrap()), ["old1.json"]);
+    assert!(!entries_folder(&home, &raw).exists());
+
+    // A save after going back to an old release and forward again merges both folders.
+    store_old("old2.json", 20_000);
+    let resource = uri_string("vscode-userdata", &settings);
+    let saved = add_entry(&home, &resource, &settings, None, None, 40_000, &limits()).unwrap();
+    // The Timeline's path comes from a URI.
+    let (scheme, path) = parse_resource(&resource).unwrap();
+    assert_eq!(ids(entries_of(&home, &(scheme, path)).unwrap()), ["old1.json", "old2.json", &saved.id]);
+    assert_eq!(all_files(&home).len(), 1);
+
+    let from_uri = parse_resource(&resource).unwrap();
+    store_old("old3.json", 60_000);
+    assert_eq!(entries_of(&home, &from_uri).unwrap().len(), 4);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn local_history_localizes_registered_sources_only() {
     let _pack = crate::nls::test_pack::set(serde_json::json!({

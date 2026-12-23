@@ -237,6 +237,14 @@ fn windows_disk_uri(scheme: &str, path: &Path) -> Option<crate::uri::Uri> {
     (cfg!(windows) && on_disk(scheme)).then(|| crate::uri::Uri { scheme: scheme.to_owned(), ..crate::uri::Uri::file(&path.to_string_lossy()) })
 }
 
+/// The `fsPath` of a resource: a user data URI's is its `file` URI's (fileUserDataProvider.ts `toFileSystemResource`),
+/// which keeps a UNC host.
+pub fn disk_path(uri: &serde_json::Value) -> PathBuf {
+    let part = |key: &str| uri[key].as_str().unwrap_or_default();
+    let scheme = if on_disk(part("scheme")) { "file" } else { part("scheme") };
+    PathBuf::from(crate::uri::fs_path(scheme, part("authority"), part("path")))
+}
+
 /// The `UriComponents` of a model's scheme and path, as the extension host revives them.
 pub fn uri_value(scheme: &str, path: &Path) -> serde_json::Value {
     // Elsewhere a `//host` start stays in the path (a_non_file_uri_keeps_its_authority).
@@ -342,6 +350,11 @@ pub fn uri_string(scheme: &str, path: &Path) -> String {
     if let Some(uri) = windows_disk_uri(scheme, path) {
         return uri.to_string(false);
     }
+    raw_uri_string(scheme, path)
+}
+
+/// The URI string of a path taken as the URI's own path.
+pub fn raw_uri_string(scheme: &str, path: &Path) -> String {
     let mut uri = match scheme {
         "file" => String::from("file://"),
         scheme => format!("{scheme}:"),
@@ -2247,6 +2260,17 @@ mod tests {
         assert_eq!(eol("", "shellscript"), "\n");
         assert_eq!(eol("a\nb", "plaintext"), "\n");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_disk_path_matches_in_any_spelling() {
+        let settings = Settings::load(config::registry::Registry::core(), std::env::temp_dir().join("code-gpui-no-user"), None);
+        let scheme = files::user_data::SCHEME;
+        let document = TextDocument::from_bytes(scheme, Path::new("C:/data/User/settings.json"), b"", None, &Languages::new(&[]), &settings);
+        assert!(document.is_on_disk(scheme, Path::new("c:/Data/user/settings.json")));
+        assert_eq!(document.is_on_disk(scheme, Path::new(r"c:\data\User\settings.json")), cfg!(windows));
+        assert!(!document.is_on_disk("file", &document.path));
+        assert!(!document.is_on_disk(scheme, Path::new("C:/data/User/tasks.json")));
     }
 
     #[test]
