@@ -213,6 +213,13 @@ impl TextDocument {
         self.scheme == scheme && self.path == path
     }
 
+    /// For a Windows file tab, URI.toString folds the UNC host but preserves the share and file path.
+    pub fn matches_tab_resource(&self, scheme: &str, path: &Path) -> bool {
+        self.is(scheme, path) || cfg!(windows) && scheme == "file" && self.scheme == scheme
+            && matches!(path.components().next(), Some(std::path::Component::Prefix(prefix)) if matches!(prefix.kind(), std::path::Prefix::UNC(..)))
+            && self.uri_string() == uri_string(scheme, path)
+    }
+
     /// uriIdentityService.ts `extUri.isEqual` for the disk, which has no PathCaseSensitive: a path in any case.
     pub fn is_on_disk(&self, scheme: &str, path: &Path) -> bool {
         // As paths, `/` and `\` are the same separator on Windows.
@@ -238,8 +245,9 @@ fn windows_disk_uri(scheme: &str, path: &Path) -> Option<crate::uri::Uri> {
     if !cfg!(windows) || !on_disk(scheme) || (scheme != "file" && !path.has_root()) {
         return None;
     }
+    let (path, query) = split_query(scheme, path);
     let uri = crate::uri::Uri::try_file(&path.to_string_lossy()).ok()?;
-    Some(crate::uri::Uri { scheme: scheme.to_owned(), ..uri })
+    Some(crate::uri::Uri { scheme: scheme.to_owned(), query: query.to_owned(), ..uri })
 }
 
 /// The `fsPath` of a resource: a user data URI's is its `file` URI's (fileUserDataProvider.ts `toFileSystemResource`),
@@ -1503,6 +1511,15 @@ impl EditorGroup {
         let editor = OpenEditor::new(document, self.editors[index].preview, self.next_model_id, self.undo_redo.clone());
         self.swap_editor(index, editor);
         self.activate(index);
+    }
+
+    /// The file of an editor placeholder, read again: its editors in every group show `document` where they are.
+    pub fn resolve_placeholder(&mut self, document: TextDocument) {
+        let resolved = OpenEditor::new(document, false, 0, self.undo_redo.clone());
+        let is_placeholder = |editor: &OpenEditor| editor.document().is(&resolved.document().scheme, &resolved.document().path);
+        for editor in self.all_editors_mut().filter(|editor| is_placeholder(editor)) {
+            *editor = OpenEditor { sticky: editor.sticky, last_active: editor.last_active, ..OpenEditor::of_model(resolved.model.clone(), editor.preview, editor.model_id) };
+        }
     }
 
     /// `replaceEditors`: the editor at `index` shows `model`, in the old editor's place in the tabs and the recency order.
