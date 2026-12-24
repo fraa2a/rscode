@@ -7,7 +7,7 @@ mod tests;
 use std::collections::HashMap;
 use std::hash::{BuildHasher, Hasher};
 use std::io;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 use std::time::UNIX_EPOCH;
 
@@ -98,14 +98,11 @@ pub fn resource_key(history_home: &Path, scheme: &str, path: &Path) -> String {
         return uri_string(scheme, path);
     }
     // On Windows a path from a URI has another drive letter or UNC host case and other separators than `user_home`.
+    // A listing's path in another case has a folder of its own.
     let user_home = history_home.parent().unwrap_or(history_home);
-    let spelling = |part: Component| match cfg!(windows) {
-        true => part.as_os_str().to_string_lossy().to_lowercase().replace('/', "\\").into(),
-        false => part.as_os_str().to_owned(),
-    };
-    let mut rest = path.components();
-    match user_home.components().all(|part| rest.next().is_some_and(|other| spelling(other) == spelling(part))) {
-        true => raw_uri_string(scheme, &user_home.join(rest.as_path())),
+    let spelled = user_home.join(path.components().skip(user_home.components().count()).collect::<PathBuf>());
+    match uri_string(scheme, &spelled) == uri_string(scheme, path) {
+        true => raw_uri_string(scheme, &spelled),
         false => raw_uri_string(scheme, path),
     }
 }

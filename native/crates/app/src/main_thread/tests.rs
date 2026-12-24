@@ -9,7 +9,7 @@ use exthost::session::Session;
 use exthost::{ExtensionHost, Inbox, proxy_id};
 use serde_json::json;
 
-use super::WorkbenchMainThread;
+use super::{WorkbenchMainThread, saves_on_disk};
 
 /// mainThreadLanguageFeatures.ts `$resolvePasteFileData`: the bytes of the data transfer's file, read on the session
 /// thread once the workbench named the file.
@@ -127,4 +127,12 @@ fn command_activation_waits_for_the_forwarded_registration() {
     let Some(HostEvent::CommandActivated(reply, result)) = received.next() else { panic!("expected activation") };
     reply.send(result).unwrap();
     assert_eq!(activation.try_recv().unwrap(), Some(Ok(json!(null))));
+}
+
+#[test]
+fn the_workbench_saves_user_data_files_itself() {
+    let uri = |scheme: &str, query: &str| json!({ "scheme": scheme, "path": "/c:/data/User/settings.json", "query": query });
+    assert!(saves_on_disk(&uri("vscode-userdata", "")));
+    assert!(!saves_on_disk(&uri("vscode-userdata", "v=1")));
+    assert!(!saves_on_disk(&uri("fake-fs", "")));
 }

@@ -282,8 +282,7 @@ pub fn uri_value(scheme: &str, path: &Path) -> serde_json::Value {
 /// A non-file URI's query is kept after a `?` in its model's path (host_requests.rs `uri_parts`), so models of
 /// one path with different queries (git's `ref`) stay apart: the path without it and the query.
 pub fn split_query<'a>(scheme: &str, path: &'a Path) -> (&'a Path, &'a str) {
-    let text = path.to_str().unwrap_or_default();
-    match text.split_once('?').filter(|_| scheme != "file") {
+    match (scheme != "file").then(|| path.to_str()?.split_once('?')).flatten() {
         Some((path, query)) => (Path::new(path), query),
         None => (path, ""),
     }

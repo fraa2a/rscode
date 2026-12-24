@@ -52,14 +52,23 @@ fn a_read_during_a_write_keeps_the_sources() {
     let (home, file, dir) = setup("read-during-write");
     let entry = add_entry(&home, "file:///notes.txt", &file, Some("a source"), None, 1_000, &limits()).unwrap();
     let folder = entries_folder(&home, "file:///notes.txt");
-    // Repeated to make the write long enough to read in between.
+    // Repeated to make a write long enough to read in between.
     let entries = vec![entry; 5_000];
-    std::thread::scope(|scope| {
-        let writer = scope.spawn(|| (0..100).for_each(|_| write_listing(&folder, "file:///notes.txt", entries.clone()).unwrap()));
-        while !writer.is_finished() {
-            assert_eq!(read_entries(&folder).unwrap()[0].source.as_deref(), Some("a source"));
-        }
+    let (started, writing) = std::sync::mpsc::channel();
+    let done = std::sync::atomic::AtomicBool::new(false);
+    let sources: Vec<_> = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            started.send(()).unwrap();
+            while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                write_listing(&folder, "file:///notes.txt", entries.clone()).unwrap();
+            }
+        });
+        writing.recv().unwrap();
+        let sources = (0..200).map(|_| read_entries(&folder).map(|entries| entries.first().and_then(|entry| entry.source.clone()))).collect();
+        done.store(true, std::sync::atomic::Ordering::Relaxed);
+        sources
     });
+    assert!(sources.iter().all(|source| source.as_ref().is_ok_and(|source| source.as_deref() == Some("a source"))), "{sources:?}");
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -192,6 +201,9 @@ fn user_data_history_keeps_its_folder() {
         let (_, from_listing) = parse_resource(&released).unwrap();
         assert_eq!(resource_key(&home, scheme, &from_listing), released);
     }
+    // The folder of a release started with the user data folder in another case.
+    let other_case = Path::new(r"C:\Data\User\settings.json");
+    assert_eq!(resource_key(Path::new(r"C:\data\User\History"), scheme, other_case), raw_uri_string(scheme, other_case));
     // Not a valid URI: `URI.parse` rejects its path.
     let file = Path::new("////server/share/User/settings.json");
     assert_eq!(parse_resource(&raw_uri_string(scheme, file)), Some((scheme.to_owned(), file.to_owned())));
