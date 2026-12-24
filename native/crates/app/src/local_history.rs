@@ -294,9 +294,10 @@ fn command_date_label(text: String) -> String {
     if text.contains('/') { text.replace('/', "-") } else { text }
 }
 
+/// Atomic, unlike upstream's: the workbench reads the listing without waiting for `WRITING`.
 fn write_listing(folder: &Path, resource: &str, entries: Vec<Entry>) -> io::Result<()> {
     let listing = Listing { version: 1, resource: resource.to_string(), entries };
-    std::fs::write(folder.join(ENTRIES_FILE), serde_json::to_vec(&listing).expect("entries serialize"))
+    config::service::write_user_data_file(&folder.join(ENTRIES_FILE), &serde_json::to_vec(&listing).expect("entries serialize"))
 }
 
 /// SaveSourceRegistry `getSourceLabel`: the label of a registered source, else the source itself.

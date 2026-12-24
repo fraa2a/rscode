@@ -48,6 +48,22 @@ fn saves_within_the_merge_window_replace_the_last_entry() {
 }
 
 #[test]
+fn a_read_during_a_write_keeps_the_sources() {
+    let (home, file, dir) = setup("read-during-write");
+    let entry = add_entry(&home, "file:///notes.txt", &file, Some("a source"), None, 1_000, &limits()).unwrap();
+    let folder = entries_folder(&home, "file:///notes.txt");
+    // Repeated to make the write long enough to read in between.
+    let entries = vec![entry; 5_000];
+    std::thread::scope(|scope| {
+        let writer = scope.spawn(|| (0..100).for_each(|_| write_listing(&folder, "file:///notes.txt", entries.clone()).unwrap()));
+        while !writer.is_finished() {
+            assert_eq!(read_entries(&folder).unwrap()[0].source.as_deref(), Some("a source"));
+        }
+    });
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn entries_past_the_limit_are_deleted_oldest_first() {
     let (home, file, dir) = setup("limit");
     let limits = Limits { merge_window: 0., max_entries: 2 };
