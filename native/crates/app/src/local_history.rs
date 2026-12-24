@@ -7,7 +7,7 @@ mod tests;
 use std::collections::HashMap;
 use std::hash::{BuildHasher, Hasher};
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 use std::time::UNIX_EPOCH;
 
@@ -97,11 +97,16 @@ pub fn resource_key(history_home: &Path, scheme: &str, path: &Path) -> String {
     if scheme != files::user_data::SCHEME {
         return uri_string(scheme, path);
     }
-    // A path from a URI has another drive letter case and other separators than `user_home`.
+    // On Windows a path from a URI has another drive letter or UNC host case and other separators than `user_home`.
     let user_home = history_home.parent().unwrap_or(history_home);
-    match path.strip_prefix(user_home) {
-        Ok(rest) => raw_uri_string(scheme, &user_home.join(rest)),
-        Err(_) => raw_uri_string(scheme, path),
+    let spelling = |part: Component| match cfg!(windows) {
+        true => part.as_os_str().to_string_lossy().to_lowercase().replace('/', "\\").into(),
+        false => part.as_os_str().to_owned(),
+    };
+    let mut rest = path.components();
+    match user_home.components().all(|part| rest.next().is_some_and(|other| spelling(other) == spelling(part))) {
+        true => raw_uri_string(scheme, &user_home.join(rest.as_path())),
+        false => raw_uri_string(scheme, path),
     }
 }
 
@@ -230,9 +235,13 @@ pub fn parse_resource(uri: &str) -> Option<Resource> {
     if let Some(path) = editor_history::file_path(uri) {
         return Some(("file".into(), path));
     }
-    let uri = Uri::parse(uri).ok().filter(|uri| uri.scheme == files::user_data::SCHEME)?.to_json();
-    let (scheme, path) = uri_parts(&uri).ok()?;
-    Some((scheme.into(), path))
+    let encoded = uri.strip_prefix(files::user_data::SCHEME)?.strip_prefix(':')?;
+    let path = match Uri::parse(uri) {
+        Ok(uri) => uri_parts(&uri.to_json()).ok()?.1,
+        // `raw_uri_string` of a path that starts with `////`.
+        Err(_) => PathBuf::from(editor_history::percent_decode(encoded)?),
+    };
+    Some((files::user_data::SCHEME.into(), path))
 }
 
 /// `WorkingCopyHistoryService.getAll`: the resources whose listing in the history home has entries.

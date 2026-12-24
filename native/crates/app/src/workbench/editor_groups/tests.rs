@@ -1639,6 +1639,9 @@ fn a_user_data_editor_is_restored(cx: &mut TestAppContext) {
     workbench.update(cx, |workbench, _| {
         workbench.save_editor_part_state();
         let state = workbench.part_state(super::MAIN_PART);
+        // Releases up to 1.151.0.5 open this path as it is.
+        let stored: serde_json::Value = serde_json::from_str(state["serializedGrid"]["root"]["data"][0]["data"]["editors"][0]["value"].as_str().unwrap()).unwrap();
+        assert_eq!(stored["resourceJSON"]["path"], file.to_string_lossy().as_ref());
         workbench.editors.editors.clear();
         workbench.restore_part_state(super::MAIN_PART, &state);
         let documents: Vec<_> = workbench.editors.editors.iter().map(|editor| (editor.document().scheme.clone(), editor.document().path.clone())).collect();

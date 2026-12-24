@@ -166,7 +166,7 @@ fn all_files_lists_the_files_with_entries_until_all_are_removed() {
 #[test]
 fn user_data_history_keeps_its_folder() {
     let scheme = "vscode-userdata";
-    for user_home in [r"C:\data\User", r"C:/data\User", r"\\server\share\User", r"data\User"] {
+    for user_home in [r"C:\data\User", r"C:/data\User", r"\\server\share\User", r"\\SERVER\share\User", "//SERVER/share/User", r"data\User"] {
         let (home, file) = (Path::new(user_home).join("History"), Path::new(user_home).join("settings.json"));
         let released = raw_uri_string(scheme, &file);
         assert_eq!(resource_key(&home, scheme, &file), released);
@@ -176,6 +176,9 @@ fn user_data_history_keeps_its_folder() {
         let (_, from_listing) = parse_resource(&released).unwrap();
         assert_eq!(resource_key(&home, scheme, &from_listing), released);
     }
+    // Not a valid URI: `URI.parse` rejects its path.
+    let file = Path::new("////server/share/User/settings.json");
+    assert_eq!(parse_resource(&raw_uri_string(scheme, file)), Some((scheme.to_owned(), file.to_owned())));
     assert_eq!(raw_uri_string(scheme, Path::new(r"C:\data\User\settings.json")), "vscode-userdata:C%3A%5Cdata%5CUser%5Csettings.json");
 }
 

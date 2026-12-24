@@ -251,9 +251,12 @@ fn windows_disk_uri(scheme: &str, path: &Path) -> Option<crate::uri::Uri> {
 }
 
 /// The `fsPath` of a resource: a user data URI's is its `file` URI's (fileUserDataProvider.ts `toFileSystemResource`),
-/// which keeps a UNC host.
+/// which keeps a UNC host. Outside Windows its path is the disk path already, also below a folder named `/d:`.
 pub fn disk_path(uri: &serde_json::Value) -> PathBuf {
     let part = |key: &str| uri[key].as_str().unwrap_or_default();
+    if !cfg!(windows) && part("scheme") == files::user_data::SCHEME {
+        return PathBuf::from(part("path"));
+    }
     let scheme = if on_disk(part("scheme")) { "file" } else { part("scheme") };
     PathBuf::from(crate::uri::fs_path(scheme, part("authority"), part("path")))
 }
@@ -2293,6 +2296,12 @@ mod tests {
         assert_eq!(document.is_on_disk(scheme, Path::new(r"c:\data\User\settings.json")), cfg!(windows));
         assert!(!document.is_on_disk("file", &document.path));
         assert!(!document.is_on_disk(scheme, Path::new("C:/data/User/tasks.json")));
+    }
+
+    #[test]
+    fn a_folder_named_like_a_drive_stays_in_the_disk_path() {
+        let uri = uri_value(files::user_data::SCHEME, Path::new("/d:/User/settings.json"));
+        assert_eq!(disk_path(&uri), Path::new(if cfg!(windows) { r"d:\User\settings.json" } else { "/d:/User/settings.json" }));
     }
 
     #[test]
